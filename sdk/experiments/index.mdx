@@ -1,0 +1,100 @@
+---
+title: Experiments
+description: Validate, run and report comparative experiments from code
+---
+
+# Experiments
+
+The SDK exposes the same engine as [`akit experiment`](/cli/commands/experiment/). Each function
+returns or throws a value that carries the CLI exit code, so scripts and pipelines can make the
+same decisions as the CLI.
+
+```typescript
+import {
+  createExperimentLiveAuthorization,
+  formatExperimentRunSummary,
+  reportExperimentResult,
+  runExperimentFile,
+  validateExperimentFile,
+} from '@artemiskit/sdk';
+```
+
+## Validate
+
+```typescript
+const validation = await validateExperimentFile('experiments/local-qwen.yaml');
+if (!validation.valid) {
+  for (const check of validation.checks.filter((item) => item.status === 'error')) {
+    console.error(`${check.subject} ${check.id ?? ''}: ${check.message}`);
+  }
+  process.exitCode = validation.exitCode; // 1 unreadable, 2 invalid
+}
+```
+
+`ExperimentValidation` lists one check per manifest, task and target, each with a stable `code`
+such as `source_digest_mismatch`, `source_missing` or `cost_not_applicable_requires_loopback`.
+
+## Run
+
+```typescript
+const outcome = await runExperimentFile({ experiment: 'experiments/local-qwen.yaml' });
+console.log(formatExperimentRunSummary(outcome.result!, { resultPath: outcome.resultPath }));
+process.exitCode = outcome.exitCode;
+```
+
+Fixture experiments (`mode: fixture`, the default) bind every target to a deterministic in-memory
+client and make no network calls.
+
+Live experiments require an authorization object. Without one, `runExperimentFile` returns
+`status: 'unauthorized'` (exit code 3) before any client is created:
+
+```typescript
+const outcome = await runExperimentFile({
+  experiment: 'experiments/local-qwen.yaml',
+  liveAuthorization: createExperimentLiveAuthorization({
+    approvedBy: 'qa-lead',
+    reason: 'Local open-weight comparison',
+  }),
+});
+```
+
+| Option | Description |
+|--------|-------------|
+| `experiment` | Experiment YAML or JSON file; task sources resolve relative to its directory |
+| `outputDir` | New or empty directory; default `<cwd>/artemis-output/experiments/<id>/<timestamp>/` |
+| `cwd` | Base for the default output directory |
+| `liveAuthorization` | Required for `mode: live`; ignored in fixture mode |
+| `resolveTargetConfig` | Live only: provider transport settings per target (sync or async) |
+| `createClient` | Live only: supply your own `ModelClient` per target |
+| `timeoutMs` | Per-case model request timeout |
+
+Loopback targets never inherit an ambient `OPENAI_API_KEY`: unless `resolveTargetConfig` returns
+an explicit key, the engine sends the non-secret placeholder `LOCAL_ENDPOINT_PLACEHOLDER_API_KEY`.
+
+`ExperimentFileRunOutcome` carries `status`, `exitCode`, the `validation`, the saved `result`,
+`outputDir`, `resultPath` and the `evidence` files (one canonical run manifest per attempt, named
+by its SHA-256).
+
+| `status` | `exitCode` | Meaning |
+|----------|------------|---------|
+| `complete` | 0 | Every coordinate has a valid passed or failed measurement |
+| `invalid` | 2 | Validation failed; nothing executed |
+| `unauthorized` | 3 | Live run without valid approval; nothing executed |
+| `stopped` | 4 | Execution stopped early on a budget or usage stop condition |
+| `coverageIncomplete` | 5 | Some coordinates are invalid, unsupported, excluded, errored or incomplete |
+
+Output or persistence failures throw `ExperimentSurfaceError` with `exitCode: 1`.
+
+## Report
+
+```typescript
+const reports = await reportExperimentResult({
+  result: outcome.resultPath!,
+  views: ['executive'],        // default: technical, executive, comprehensive
+  formats: ['html', 'markdown'], // default: both
+  outputDir: 'reports/local-qwen', // omit to only return content
+});
+```
+
+Reports are generated offline from the saved result. An unreadable result throws
+`ExperimentSurfaceError` with `exitCode: 1`; an invalid or unsupported one, `exitCode: 2`.

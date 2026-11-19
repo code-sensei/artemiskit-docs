@@ -1,0 +1,227 @@
+---
+title: artemiskit experiment
+description: Validate, run and report comparative experiments across two or more declared targets
+---
+
+# artemiskit experiment
+
+Run the same declared tasks against two or more targets and keep every outcome visible: passed,
+failed, invalid, unsupported, excluded and incomplete work. An experiment is a reproducible record
+of one workload under stated controls. It doesn't rank models, and nothing in its output names a
+winner.
+
+The command has three subcommands:
+
+| Subcommand | What it does | Model calls |
+|------------|--------------|-------------|
+| `validate` | Checks the experiment file, every task source digest and target locality | None |
+| `run` | Validates, then executes the task × target × repetition matrix and saves the result | None in fixture mode; live mode only with explicit approval |
+| `report` | Generates technical, executive and comprehensive reports from a saved result | None |
+
+The same engine backs the SDK functions `validateExperimentFile`, `runExperimentFile` and
+`reportExperimentResult`, so SDK outcomes and CLI exit codes agree. See
+[SDK experiments](/sdk/experiments/).
+
+## Synopsis
+
+```bash
+akit experiment validate <file> [--json]
+akit experiment run <file> [--output-dir <dir>] [--approve --approved-by <name> --reason <text>]
+akit experiment report <result.json> [--view <view>]... [--format <format>]... [--output-dir <dir>]
+```
+
+## Experiment file
+
+An experiment is a YAML or JSON file with `schema_version: '1'`. Task source paths are relative to
+the experiment file's directory, and each declares the SHA-256 of the source file's exact bytes.
+
+```yaml
+schema_version: '1'
+id: local-qwen-comparison
+mode: fixture            # default; use `live` to call the targets
+identities:
+  schema_version: '1'
+  workload: { schema_version: '1', algorithm: sha256, digest: <64 hex> }
+  rubric: { schema_version: '1', algorithm: sha256, digest: <64 hex> }
+tasks:
+  - id: capital-city
+    kind: scenario_evaluation
+    source:
+      kind: scenario_evaluation
+      path: tasks/capital-city.yaml
+      artifact: { schema_version: '1', algorithm: sha256, digest: <sha256 of the file> }
+    required_capabilities: [text]
+targets:
+  - id: qwen-4b
+    provider: openai                     # OpenAI-compatible path
+    model: qwen3.5:4b
+    capabilities: [text]
+    settings: { base_url: http://127.0.0.1:11434/v1 }
+    deployment: { locality: local, runtime: ollama, cost_basis: not_applicable }
+    publisher: { id: qwen, name: Qwen (Alibaba Cloud) }
+    weights: { availability: open, license: Apache-2.0 }
+  - id: qwen-9b
+    provider: openai
+    model: qwen3.5:9b
+    capabilities: [text]
+    settings: { base_url: http://127.0.0.1:11434/v1 }
+    deployment: { locality: local, runtime: ollama, cost_basis: not_applicable }
+    publisher: { id: qwen, name: Qwen (Alibaba Cloud) }
+    weights: { availability: open, license: Apache-2.0 }
+repetitions: 1
+concurrency: 1             # fixed at 1 throughout 0.7.x
+exclusions: []
+retry_policy: { max_attempts: 1, retry_on: [] }
+budgets: { max_requests: 50 }
+```
+
+Compute a source digest with `shasum -a 256 tasks/capital-city.yaml` (macOS) or
+`sha256sum tasks/capital-city.yaml` (Linux). Only `scenario_evaluation` tasks have a built-in
+executor in this release; `agent_workflow` tasks validate with a warning and their coordinates
+are recorded as invalid.
+
+## validate
+
+```bash
+akit experiment validate experiment.yaml
+```
+
+Validation never calls a model. It checks:
+
+- the manifest contract (`parseExperimentManifest`): identities, tasks, targets, budgets,
+  exclusions, live controls;
+- that every task source exists under the experiment directory (symlinks can't escape it) and
+  that the SHA-256 of its exact bytes equals the declared digest;
+- that each scenario source parses;
+- that every target declaring `deployment.cost_basis: not_applicable` sets `settings.base_url` to
+  a loopback endpoint (`localhost`, `127.0.0.0/8` or `[::1]`). Otherwise it refuses with
+  "cost not applicable is only accepted for loopback endpoints". The rejected URL isn't printed.
+
+| Option | Description |
+|--------|-------------|
+| `--json` | Print the validation result (checks, experiment ID, mode, exit code) as JSON |
+
+## run
+
+```bash
+akit experiment run experiment.yaml
+```
+
+`run` validates first and refuses on any validation error. Concurrency is always 1.
+
+### Fixture mode (default)
+
+With `mode: fixture`, every target is bound to a deterministic in-memory client. The run makes
+**zero network calls** and needs no credentials or provider configuration. Fixture outcomes test
+the experiment pipeline (matrix, executor, evaluators, evidence, reports); they don't measure any
+model.
+
+### Live mode
+
+With `mode: live`, the manifest must declare `budgets.max_tokens`, a `live` block with
+`concurrency_ceiling: 1` and all six stop conditions, and `budgets.max_cost` when any target is
+metered. The CLI also requires an explicit approval, recorded in the saved result:
+
+```bash
+akit experiment run experiment.yaml \
+  --approve --approved-by "qa-lead" --reason "Local qualification run"
+```
+
+Without `--approve`, `--approved-by` and `--reason`, the run is refused before any client is
+created or any task executes (exit code 3).
+
+Targets are bound through the existing adapter registry using the target's `provider`, `model`
+and `settings.base_url`. Targets on a loopback endpoint never receive a configured or ambient API
+key: the CLI sends the non-secret placeholder `artemiskit-local-no-key`, which local
+OpenAI-compatible servers such as Ollama accept. Provider configuration (`--config` or a
+discovered `artemis.config.yaml`) is read only when a live non-loopback target is bound. Keys are
+never printed.
+
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--output-dir <dir>` | New or empty result directory | `artemis-output/experiments/<id>/<timestamp>/` |
+| `--config <file>` | Provider transport configuration for live non-loopback targets | Discovered config |
+| `--approve` | Approve a live experiment | — |
+| `--approved-by <name>` | Who approved the run (1–128 characters) | — |
+| `--reason <text>` | Why the run is approved (1–256 characters) | — |
+| `--decision-id <id>` | Approval decision ID (`[a-z0-9][a-z0-9._:-]{0,63}`) | Generated |
+| `--timeout <ms>` | Per-case model request timeout | Adapter default |
+
+Approval flags are ignored, with a notice, for fixture experiments.
+
+### Summary
+
+`run` prints a short summary: per-target counts in declared order, valid-outcome denominators
+(`valid 2/2 planned; passed 1 and task-failed 1 of 2 valid`), the stop reason, completion flags
+and usage. Local targets are labeled, for example
+`open-weight, run locally via ollama; cost not applicable`. The summary makes no ranking or
+winner claim.
+
+### Local Ollama example
+
+Ollama is reached through its **OpenAI-compatible endpoint** with the `openai` provider. This is
+not native Ollama provider support, and local runs report no cost.
+
+```bash
+ollama pull qwen3.5:4b
+ollama pull qwen3.5:9b
+# set `mode: live`, `budgets.max_tokens` and the `live` block in experiment.yaml, then:
+akit experiment validate experiment.yaml
+akit experiment run experiment.yaml \
+  --approve --approved-by "$USER" --reason "Local open-weight comparison"
+akit experiment report artemis-output/experiments/local-qwen-comparison/<timestamp>/result.json
+```
+
+## report
+
+```bash
+akit experiment report artemis-output/experiments/local-qwen-comparison/<timestamp>/result.json
+```
+
+Reports are generated offline from the saved V1 result. No task, provider, credential or network
+is loaded.
+
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--view <view>` | `technical`, `executive` or `comprehensive`; repeatable | All three |
+| `--format <format>` | `html` or `markdown`; repeatable | Both |
+| `--output-dir <dir>` | New or empty report directory | `reports/` beside the result |
+
+Files are named `<view>.html` and `<view>.md`.
+
+## Output layout
+
+```text
+artemis-output/experiments/<experiment-id>/<timestamp>/
+├── result.json               # V1 ExperimentRunResult (manifest, authorization, results, summaries)
+├── evidence/
+│   └── <sha256>.json         # canonical run manifest per executed attempt
+└── reports/                  # created by `akit experiment report`
+    ├── technical.html
+    ├── technical.md
+    └── ...
+```
+
+Each evidence file is named by the SHA-256 of its bytes, which equals the attempt's recorded
+`evidence.artifact.digest` in `result.json`. Files are written once with owner-only permissions
+(`0600`) because they contain prompts and responses. `artemis-output/` is ignored by git.
+
+## Exit codes
+
+| Code | `validate` | `run` | `report` |
+|------|------------|-------|----------|
+| `0` | Valid | Completed with a valid passed or failed measurement for every coordinate | Reports written |
+| `1` | File unreadable | I/O failure, such as an unusable output directory | Result unreadable or output unwritable |
+| `2` | Invalid | Validation failed (including an unreadable experiment file), or invalid options or `--config`; nothing executed | Invalid or unsupported saved result, or invalid option |
+| `3` | — | Live experiment without valid approval; nothing executed | — |
+| `4` | — | Execution stopped early (budget or usage stop condition) | — |
+| `5` | — | Finished, but some coordinates are invalid, unsupported, excluded, errored or incomplete | — |
+
+Task failures are valid measurements: a run where every coordinate produced a passed or failed
+outcome exits `0`. "Finished" never means "passed"; read the summary or report for outcomes.
+
+## See also
+
+- [SDK experiments](/sdk/experiments/)
+- [OpenAI-compatible providers](/cli/providers/openai-compatible/)
+- [Scenario format](/cli/scenarios/format/)
