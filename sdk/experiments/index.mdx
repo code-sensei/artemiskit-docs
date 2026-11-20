@@ -5,9 +5,10 @@ description: Validate, run and report comparative experiments from code
 
 # Experiments
 
-The SDK exposes the same engine as [`akit experiment`](/cli/commands/experiment/). Each function
-returns or throws a value that carries the CLI exit code, so scripts and pipelines can make the
-same decisions as the CLI.
+The SDK exposes the same engine as [`akit experiment`](/docs/cli/commands/experiment/). Each
+function returns or throws a value that carries the CLI exit code, so scripts and pipelines can
+make the same decisions as the CLI. The experiment file format (task kinds, target settings,
+seeds, concurrency, local targets) is documented on the CLI page.
 
 ```typescript
 import {
@@ -15,6 +16,7 @@ import {
   formatExperimentRunSummary,
   reportExperimentResult,
   runExperimentFile,
+  summarizeExperimentCases,
   validateExperimentFile,
 } from '@artemiskit/sdk';
 ```
@@ -31,19 +33,29 @@ if (!validation.valid) {
 }
 ```
 
-`ExperimentValidation` lists one check per manifest, task and target, each with a stable `code`
-such as `source_digest_mismatch`, `source_missing` or `cost_not_applicable_requires_loopback`.
+`ExperimentValidation` carries the experiment ID, mode, declared `concurrency` and one check per
+manifest, task and target, each with a stable `code` such as `source_digest_mismatch`,
+`source_missing`, `workflow_invalid`, `invalid_generation_setting`,
+`generation_setting_unsupported` or `cost_not_applicable_requires_loopback`. Warnings
+(`semantic_judge_unavailable`, `target_setting_unused`) don't make a file invalid.
 
 ## Run
 
 ```typescript
 const outcome = await runExperimentFile({ experiment: 'experiments/local-qwen.yaml' });
-console.log(formatExperimentRunSummary(outcome.result!, { resultPath: outcome.resultPath }));
+console.log(
+  formatExperimentRunSummary(outcome.result!, {
+    resultPath: outcome.resultPath,
+    caseLevel: outcome.caseLevel,
+  })
+);
 process.exitCode = outcome.exitCode;
 ```
 
-Fixture experiments (`mode: fixture`, the default) bind every target to a deterministic in-memory
-client and make no network calls.
+Each task runs through the built-in executor for its kind: `scenario_evaluation` tasks through the
+scenario runner, `agent_workflow` tasks through the native workflow engine in their declared
+`simulated` or `sandbox` environment with network denied. Fixture experiments (`mode: fixture`,
+the default) bind every target to a deterministic in-memory client and make no network calls.
 
 Live experiments require an authorization object. Without one, `runExperimentFile` returns
 `status: 'unauthorized'` (exit code 3) before any client is created:
@@ -54,9 +66,16 @@ const outcome = await runExperimentFile({
   liveAuthorization: createExperimentLiveAuthorization({
     approvedBy: 'qa-lead',
     reason: 'Local open-weight comparison',
+    maxConcurrency: 2, // only needed when the experiment declares concurrency above 1
   }),
+  timeoutMs: 120_000,
 });
 ```
+
+`createExperimentLiveAuthorization` throws `ExperimentSurfaceError` (exit code 3) for an empty or
+oversized approver or reason, a malformed `decisionId`, or a `maxConcurrency` outside 1–8. A live
+experiment that declares more concurrency than `maxConcurrency` (omitted means 1) is refused as
+`unauthorized`.
 
 | Option | Description |
 |--------|-------------|
@@ -66,20 +85,23 @@ const outcome = await runExperimentFile({
 | `liveAuthorization` | Required for `mode: live`; ignored in fixture mode |
 | `resolveTargetConfig` | Live only: provider transport settings per target (sync or async) |
 | `createClient` | Live only: supply your own `ModelClient` per target |
-| `timeoutMs` | Per-case model request timeout |
+| `timeoutMs` | Per-case model request timeout for scenario tasks; live targets bound through the built-in adapters also get an HTTP timeout of at least this value. Workflow tasks keep their declared `timeout_ms` |
 
 Loopback targets never inherit an ambient `OPENAI_API_KEY`: unless `resolveTargetConfig` returns
 an explicit key, the engine sends the non-secret placeholder `LOCAL_ENDPOINT_PLACEHOLDER_API_KEY`.
+A target's `settings.reasoning_effort` is passed to the built-in OpenAI adapter, which sends it as
+`reasoning_effort`.
 
 `ExperimentFileRunOutcome` carries `status`, `exitCode`, the `validation`, the saved `result`,
-`outputDir`, `resultPath` and the `evidence` files (one canonical run manifest per attempt, named
-by its SHA-256).
+`outputDir`, `resultPath`, the `evidence` files (one per executed attempt: a scenario run manifest
+or a metadata-only workflow record, named by its SHA-256) and `caseLevel`, the case-level summary
+read back from the saved evidence.
 
 | `status` | `exitCode` | Meaning |
 |----------|------------|---------|
 | `complete` | 0 | Every coordinate has a valid passed or failed measurement |
 | `invalid` | 2 | Validation failed; nothing executed |
-| `unauthorized` | 3 | Live run without valid approval; nothing executed |
+| `unauthorized` | 3 | Live run without valid approval, or above the approved concurrency; nothing executed |
 | `stopped` | 4 | Execution stopped early on a budget or usage stop condition |
 | `coverageIncomplete` | 5 | Some coordinates are invalid, unsupported, excluded, errored or incomplete |
 
@@ -90,11 +112,27 @@ Output or persistence failures throw `ExperimentSurfaceError` with `exitCode: 1`
 ```typescript
 const reports = await reportExperimentResult({
   result: outcome.resultPath!,
-  views: ['executive'],        // default: technical, executive, comprehensive
-  formats: ['html', 'markdown'], // default: both
+  views: ['executive'],            // default: technical, executive, comprehensive
+  formats: ['html', 'markdown'],   // default: both
   outputDir: 'reports/local-qwen', // omit to only return content
 });
 ```
 
 Reports are generated offline from the saved result. An unreadable result throws
-`ExperimentSurfaceError` with `exitCode: 1`; an invalid or unsupported one, `exitCode: 2`.
+`ExperimentSurfaceError` with `exitCode: 1`; an invalid or unsupported one, or an unknown view or
+format, `exitCode: 2`.
+
+The case-level summary reads `evidence/` beside a result file, or an explicit `evidenceDir`.
+Every evidence file must match its recorded SHA-256 and agree with the saved coordinate status;
+otherwise the case level is `unavailable` with a `reason` such as `evidence_missing` or
+`evidence_digest_mismatch`. A parsed result passed without `evidenceDir` reports the case level as
+unavailable.
+
+```typescript
+const caseLevel = await summarizeExperimentCases({
+  result: 'artemis-output/experiments/local-qwen-comparison/<timestamp>/result.json',
+});
+if (caseLevel.availability === 'available') {
+  console.log(caseLevel.overall.passed, 'of', caseLevel.overall.valid, 'valid cases passed');
+}
+```

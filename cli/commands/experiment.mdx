@@ -14,71 +14,223 @@ The command has three subcommands:
 
 | Subcommand | What it does | Model calls |
 |------------|--------------|-------------|
-| `validate` | Checks the experiment file, every task source digest and target locality | None |
-| `run` | Validates, then executes the task × target × repetition matrix and saves the result | None in fixture mode; live mode only with explicit approval |
-| `report` | Generates technical, executive and comprehensive reports from a saved result | None |
+| `validate` | Checks the experiment file, every task source digest, target settings and target locality | None |
+| `run` | Validates, then executes the task × target × repetition matrix and saves the result and evidence | None in fixture mode; live mode only with explicit approval |
+| `report` | Generates technical, executive and comprehensive reports from a saved result and its evidence | None |
 
 The same engine backs the SDK functions `validateExperimentFile`, `runExperimentFile` and
 `reportExperimentResult`, so SDK outcomes and CLI exit codes agree. See
-[SDK experiments](/sdk/experiments/).
+[SDK experiments](/docs/sdk/experiments/).
 
 ## Synopsis
 
 ```bash
 akit experiment validate <file> [--json]
-akit experiment run <file> [--output-dir <dir>] [--approve --approved-by <name> --reason <text>]
-akit experiment report <result.json> [--view <view>]... [--format <format>]... [--output-dir <dir>]
+akit experiment run <file> [--output-dir <dir>] [--config <file>] [--timeout <ms>]
+    [--approve --approved-by <name> --reason <text> [--decision-id <id>] [--max-concurrency <n>]]
+akit experiment report <result.json> [--view <view>]... [--format <format>]...
+    [--output-dir <dir>] [--evidence-dir <dir>]
 ```
 
 ## Experiment file
 
-An experiment is a YAML or JSON file with `schema_version: '1'`. Task source paths are relative to
-the experiment file's directory, and each declares the SHA-256 of the source file's exact bytes.
+An experiment is a YAML or JSON file with `schema_version: '1'`. It declares tasks, at least two
+targets, repetitions, concurrency, an optional seed, exclusions, a retry policy and budgets. Task
+source paths are relative to the experiment file's directory, and each declares the SHA-256 of
+the source file's exact bytes.
+
+This example compares two open-weight models served locally by Ollama, with one scenario task and
+one agent-workflow task:
 
 ```yaml
 schema_version: '1'
 id: local-qwen-comparison
-mode: fixture            # default; use `live` to call the targets
+mode: live                 # default is `fixture`, which makes no model calls
 identities:
   schema_version: '1'
   workload: { schema_version: '1', algorithm: sha256, digest: <64 hex> }
   rubric: { schema_version: '1', algorithm: sha256, digest: <64 hex> }
 tasks:
-  - id: capital-city
+  - id: triage-cases
     kind: scenario_evaluation
     source:
       kind: scenario_evaluation
-      path: tasks/capital-city.yaml
+      path: tasks/triage-cases.yaml
       artifact: { schema_version: '1', algorithm: sha256, digest: <sha256 of the file> }
-    required_capabilities: [text]
+    required_capabilities: []
+    language: en
+    policy: triage-rulebook-v1
+  - id: review-and-handoff
+    kind: agent_workflow
+    source:
+      kind: agent_workflow
+      path: tasks/review-and-handoff.yaml
+      artifact: { schema_version: '1', algorithm: sha256, digest: <sha256 of the file> }
+    required_capabilities: []
 targets:
   - id: qwen-4b
-    provider: openai                     # OpenAI-compatible path
+    provider: openai                     # Ollama's OpenAI-compatible endpoint
     model: qwen3.5:4b
-    capabilities: [text]
-    settings: { base_url: http://127.0.0.1:11434/v1 }
+    capabilities: [seed]
+    settings:
+      base_url: http://127.0.0.1:11434/v1
+      reasoning_effort: none             # thinking off on Ollama
+      temperature: 0.7
+      top_p: 0.8
+      presence_penalty: 1.5
+      max_output_tokens: 4096
     deployment: { locality: local, runtime: ollama, cost_basis: not_applicable }
-    publisher: { id: qwen, name: Qwen (Alibaba Cloud) }
+    publisher: { id: qwen, name: Qwen }
     weights: { availability: open, license: Apache-2.0 }
   - id: qwen-9b
     provider: openai
     model: qwen3.5:9b
-    capabilities: [text]
-    settings: { base_url: http://127.0.0.1:11434/v1 }
+    capabilities: [seed]
+    settings:
+      base_url: http://127.0.0.1:11434/v1
+      reasoning_effort: none
+      temperature: 0.7
+      top_p: 0.8
+      presence_penalty: 1.5
+      max_output_tokens: 4096
     deployment: { locality: local, runtime: ollama, cost_basis: not_applicable }
-    publisher: { id: qwen, name: Qwen (Alibaba Cloud) }
+    publisher: { id: qwen, name: Qwen }
     weights: { availability: open, license: Apache-2.0 }
-repetitions: 1
-concurrency: 1             # fixed at 1 throughout 0.7.x
+repetitions: 3
+concurrency: 1
+seed: { value: 20261119, strategy: increment_by_repetition, require_support: true }
 exclusions: []
-retry_policy: { max_attempts: 1, retry_on: [] }
-budgets: { max_requests: 50 }
+retry_policy: { max_attempts: 2, retry_on: [infrastructure_failed] }
+budgets:
+  max_requests: 500
+  max_tokens: 4000000
+live:
+  concurrency_ceiling: 1
+  stop_conditions:
+    - request_budget_exhausted
+    - token_budget_exhausted
+    - cost_budget_exhausted
+    - usage_unreported
+    - usage_invalid
+    - budget_exceeded
 ```
 
-Compute a source digest with `shasum -a 256 tasks/capital-city.yaml` (macOS) or
-`sha256sum tasks/capital-city.yaml` (Linux). Only `scenario_evaluation` tasks have a built-in
-executor in this release; `agent_workflow` tasks validate with a warning and their coordinates
-are recorded as invalid.
+Compute a source digest with `shasum -a 256 tasks/triage-cases.yaml` (macOS) or
+`sha256sum tasks/triage-cases.yaml` (Linux). Task source paths must be safe relative JSON or YAML
+paths, and a source can't be listed twice.
+
+| Field | Rules |
+|-------|-------|
+| `mode` | `fixture` (default) or `live` |
+| `tasks` | 1–200 tasks; `kind` is `scenario_evaluation` or `agent_workflow` and must match `source.kind` |
+| `targets` | 2–50 targets with unique IDs |
+| `repetitions` | 1–100; the matrix is capped at 10,000 coordinates |
+| `concurrency` | Integer 1–8; `1` is serial. See [Concurrency](#concurrency) |
+| `seed` | Optional. See [Seeds](#seeds) |
+| `exclusions` | Up to 100, each selecting a task, a target or both; exclusions can't overlap on a pair |
+| `retry_policy` | `max_attempts` 1–10 (includes the first attempt); `retry_on` any of `incomplete`, `invalid`, `infrastructure_failed`. Retries stay inside the original coordinate |
+| `budgets` | `max_requests` is required; live runs also need `max_tokens`, and `max_cost` when any target is metered |
+| `live` | Required in live mode, refused in fixture mode: `concurrency_ceiling` (1–8) and all six stop conditions |
+
+### Task kinds
+
+**`scenario_evaluation`** tasks are [scenario files](/docs/cli/scenarios/format/). Each attempt
+verifies the source digest before parsing, parses without `${VAR}` expansion and runs the
+scenario through the scenario runner against the coordinate's target. A coordinate passes only
+when all of its cases pass. Scenarios that set a different `model` on a case, or case-level
+`retries`, are refused for that target and recorded invalid.
+
+**`agent_workflow`** tasks are native agent workflow files. Each attempt verifies the source
+digest, parses without `${VAR}` expansion, inlines a file `initial_state` fixture resolved under
+the workflow's directory, and runs the workflow through the native workflow engine. The
+coordinate's target replaces the workflow's declared provider and model. Workflows run only in
+their declared `simulated` or `sandbox` environment with network denied, so no attempt has a live
+side effect. The saved evidence is the metadata-only workflow record, which never contains model
+text or fixture content.
+
+Workflow outcomes map onto attempt statuses:
+
+| Workflow result | Attempt status |
+|-----------------|----------------|
+| Deterministic outcomes verified | `passed` |
+| Deterministic outcomes failed | `task_failed` |
+| A tool call outside the declared authority | `policy_failed` (`policy_denied`) |
+| The workflow's own action, request, tool-call or token budget exhausted | `policy_failed` (`workflow_budget_exceeded`) |
+| Transport, provider, deadline, environment or cleanup failure | `infrastructure_failed` |
+| A response cut off at its token limit | `invalid` (`response_truncated`) |
+
+Workflows that declare semantic outcomes are refused: they need an independent judge, and
+experiment runs don't configure one. `validate` warns about them (`semantic_judge_unavailable`),
+and their coordinates are recorded invalid without any model request.
+
+### Target settings
+
+`settings` holds the endpoint and generation values for one target. Declared generation values
+replace each task's own values for that target's requests only; `llm_grader` and embedding
+requests keep their own sampling and output length.
+
+| Setting | Accepted values | Sent by |
+|---------|-----------------|---------|
+| `base_url` | Endpoint URL | Adapter transport |
+| `temperature` | Number 0–2 | All adapters |
+| `max_output_tokens` | Integer 1–131072 | All adapters |
+| `top_p` | Number 0–1 | `openai`, `azure-openai`, `anthropic`, `vercel-ai` |
+| `presence_penalty` | Number -2 to 2 | `openai`, `azure-openai` |
+| `reasoning_effort` | `none`, `minimal`, `low`, `medium` or `high` | OpenAI adapter, as `reasoning_effort` (`none` turns thinking off on servers such as Ollama) |
+
+`top_k` and `min_p` are refused (`generation_setting_unsupported`). OpenAI-compatible chat
+completions, including Ollama's `/v1` endpoint, have no field for them, so the model's server
+default would apply silently. Record the model's default instead, for example its Ollama
+Modelfile parameters. `validate` also refuses common misspellings with the supported name
+(`max_tokens` → use `max_output_tokens`), refuses `settings.seed` in favour of the experiment
+seed, and warns about any other key that isn't sent to the model.
+
+Run evidence records every value sent: a scenario run manifest lists them in `resolved_config`,
+and a workflow record lists them in `configuration.generation`. `reasoning_effort` is adapter
+configuration, so it also applies to `llm_grader` requests made through the target's client.
+
+### Seeds
+
+```yaml
+seed: { value: 20261119, strategy: increment_by_repetition, require_support: true }
+```
+
+- `strategy: fixed` sends `value` with every request.
+- `strategy: increment_by_repetition` sends `value + (r - 1)` with every request of repetition
+  `r`, for scenario and workflow tasks alike. The last seed must stay within 0–4294967295.
+- `require_support: true` makes `seed` a required capability: a target that doesn't list `seed`
+  in `capabilities` gets `unsupported` coordinates instead of unseeded measurements.
+
+A seed doesn't make sampled outputs bitwise reproducible. Serving runtimes can still vary,
+especially under concurrency.
+
+### Local open-weight targets
+
+Targets can declare where inference runs and who published the model:
+
+| Field | Values |
+|-------|--------|
+| `deployment.locality` | `local` or `remote` |
+| `deployment.runtime` | Serving runtime label such as `ollama`. Display metadata, not a claim of native provider support |
+| `deployment.cost_basis` | `metered` or `not_applicable`. `not_applicable` is accepted only for `local` deployments whose `settings.base_url` is a loopback endpoint |
+| `publisher` | `{ id, name }` of the organization that publishes the model, independent of the runtime |
+| `weights` | `availability: open` or `closed`, and an optional `license` such as `Apache-2.0` |
+
+Loopback means an `http` or `https` URL on `localhost`, `127.0.0.0/8` or `[::1]`, without
+credentials in the URL. A `not_applicable` target must report token usage in live runs, is never
+assigned a cost, and any cost it reports is rejected. When every target is local and unmetered,
+the summary and reports state cost as not applicable.
+
+Ollama is reached through its **OpenAI-compatible endpoint** with the `openai` provider. This is
+a compatibility path, not native Ollama provider support. Requests to loopback endpoints always
+send the output cap as `max_tokens`, because local servers ignore `max_completion_tokens`.
+
+### Truncated responses
+
+A response cut off at its token limit is recorded as `invalid` with `response_truncated`, not as a
+task failure. It measures the output cap or context size, not the target's decision. Truncated
+coordinates stay outside valid-outcome rates. Add `invalid` to `retry_on` if you want them
+retried, or raise `max_output_tokens`.
 
 ## validate
 
@@ -88,18 +240,23 @@ akit experiment validate experiment.yaml
 
 Validation never calls a model. It checks:
 
-- the manifest contract (`parseExperimentManifest`): identities, tasks, targets, budgets,
-  exclusions, live controls;
+- the manifest contract: identities, tasks, targets, budgets, exclusions, seed, concurrency and
+  live controls;
 - that every task source exists under the experiment directory (symlinks can't escape it) and
   that the SHA-256 of its exact bytes equals the declared digest;
-- that each scenario source parses;
+- that each scenario source parses, and that each workflow source parses (with a warning for
+  semantic outcomes);
+- that target generation settings are in range and sent by the target's provider adapter;
 - that every target declaring `deployment.cost_basis: not_applicable` sets `settings.base_url` to
-  a loopback endpoint (`localhost`, `127.0.0.0/8` or `[::1]`). Otherwise it refuses with
-  "cost not applicable is only accepted for loopback endpoints". The rejected URL isn't printed.
+  a loopback endpoint. Otherwise it refuses with "cost not applicable is only accepted for
+  loopback endpoints". The rejected URL isn't printed.
+
+The output also shows the declared concurrency, for example
+`Concurrency: up to 4 coordinates in flight (declared limit; live runs need --max-concurrency 4)`.
 
 | Option | Description |
 |--------|-------------|
-| `--json` | Print the validation result (checks, experiment ID, mode, exit code) as JSON |
+| `--json` | Print the validation result (checks, experiment ID, mode, concurrency, exit code) as JSON |
 
 ## run
 
@@ -107,19 +264,34 @@ Validation never calls a model. It checks:
 akit experiment run experiment.yaml
 ```
 
-`run` validates first and refuses on any validation error. Concurrency is always 1.
+`run` validates first and refuses on any validation error. Each task runs through the built-in
+executor for its kind.
+
+| Option | Description | Default |
+|--------|-------------|---------|
+| `--output-dir <dir>` | New or empty result directory | `artemis-output/experiments/<id>/<timestamp>/` |
+| `--config <file>` | Provider transport configuration for live non-loopback targets | Discovered config |
+| `--timeout <ms>` | Per-case model request timeout for scenario tasks; also the minimum HTTP timeout for live targets. Workflow tasks keep their declared `timeout_ms` | Adapter default |
+| `--approve` | Approve a live experiment | — |
+| `--approved-by <name>` | Who approved the run (1–128 characters) | — |
+| `--reason <text>` | Why the run is approved (1–256 characters) | — |
+| `--decision-id <id>` | Approval decision ID (`[a-z0-9][a-z0-9._:-]{0,63}`) | Generated |
+| `--max-concurrency <n>` | Highest concurrency (1–8) the live approval covers; required when the experiment declares concurrency above 1 | 1 |
+
+Approval flags are ignored, with a notice, for fixture experiments.
 
 ### Fixture mode (default)
 
 With `mode: fixture`, every target is bound to a deterministic in-memory client. The run makes
-**zero network calls** and needs no credentials or provider configuration. Fixture outcomes test
-the experiment pipeline (matrix, executor, evaluators, evidence, reports); they don't measure any
-model.
+**zero network calls** and needs no credentials or provider configuration. Fixture targets never
+call a tool, so fixture workflow outcomes describe the pipeline, not a model. Fixture outcomes
+test the experiment pipeline (matrix, executors, evaluators, evidence, reports); they don't
+measure any model.
 
 ### Live mode
 
-With `mode: live`, the manifest must declare `budgets.max_tokens`, a `live` block with
-`concurrency_ceiling: 1` and all six stop conditions, and `budgets.max_cost` when any target is
+With `mode: live`, the manifest must declare `budgets.max_tokens`, a `live` block with a
+`concurrency_ceiling` and all six stop conditions, and `budgets.max_cost` when any target is
 metered. The CLI also requires an explicit approval, recorded in the saved result:
 
 ```bash
@@ -137,40 +309,65 @@ OpenAI-compatible servers such as Ollama accept. Provider configuration (`--conf
 discovered `artemis.config.yaml`) is read only when a live non-loopback target is bound. Keys are
 never printed.
 
-| Option | Description | Default |
-|--------|-------------|---------|
-| `--output-dir <dir>` | New or empty result directory | `artemis-output/experiments/<id>/<timestamp>/` |
-| `--config <file>` | Provider transport configuration for live non-loopback targets | Discovered config |
-| `--approve` | Approve a live experiment | — |
-| `--approved-by <name>` | Who approved the run (1–128 characters) | — |
-| `--reason <text>` | Why the run is approved (1–256 characters) | — |
-| `--decision-id <id>` | Approval decision ID (`[a-z0-9][a-z0-9._:-]{0,63}`) | Generated |
-| `--timeout <ms>` | Per-case model request timeout | Adapter default |
+`--timeout` reaches the adapter: live targets get an HTTP timeout of at least the per-case
+timeout, so a long local generation isn't cut off by a shorter transport default.
 
-Approval flags are ignored, with a notice, for fixture experiments.
+### Concurrency
+
+`concurrency` is the most matrix coordinates allowed in flight at once (1–8). Attempts of one
+coordinate always run serially, and `1` is fully serial.
+
+A live run above 1 needs two explicit decisions:
+
+1. `live.concurrency_ceiling` in the manifest must be at least `concurrency`.
+2. The approval must name the level with `--max-concurrency <n>`, where `n` is at least
+   `concurrency`. It's recorded in the result as `approved_concurrency`.
+
+```bash
+akit experiment run experiment.yaml \
+  --approve --approved-by "qa-lead" --reason "Parallel local run" --max-concurrency 2
+```
+
+Without `--max-concurrency`, a live approval covers serial calls only, and a run declaring more is
+refused with exit code 3. Fixture runs need no approval at any level.
+
+Attempts are admitted against each task × target pair's declared per-attempt demand. With a
+budget sufficient for a serial run, concurrency never loses work. If a demand is
+under-declared, a concurrent run can overrun a budget by about one attempt's use per slot; every
+overrun halts the run as `budget_exceeded`, and attempts that settle afterwards are labeled
+`halted_in_flight`. Results record the declared level, per-pair reservations and the peak in
+flight (`execution.peak_in_flight`).
+
+Above 1, completion order can differ from a serial run, and so can sampled outputs when the
+serving runtime batches parallel requests, even with fixed seeds. Results are still stored in
+matrix order. A local runtime that serves one request at a time gains nothing from parallel
+requests; they only queue.
 
 ### Summary
 
-`run` prints a short summary: per-target counts in declared order, valid-outcome denominators
-(`valid 2/2 planned; passed 1 and task-failed 1 of 2 valid`), the stop reason, completion flags
-and usage. Local targets are labeled, for example
-`open-weight, run locally via ollama; cost not applicable`. The summary makes no ranking or
-winner claim.
+`run` prints a short summary: the matrix, the concurrency level, per-target counts in declared
+order, valid-outcome denominators (`valid 2/2 planned; passed 1 and task-failed 1 of 2 valid`),
+the case-level summary, the stop reason, completion flags and usage. Local targets are labeled,
+for example `open-weight, run locally via ollama; cost not applicable`. The summary makes no
+ranking or winner claim.
+
+Coordinate counts are task × target × repetition coordinates. A scenario coordinate passes only
+when all of its cases pass, so the case level follows: individual scenario cases read from the
+saved, SHA-256-verified evidence. See [Case-level summary](#case-level-summary).
 
 ### Local Ollama example
-
-Ollama is reached through its **OpenAI-compatible endpoint** with the `openai` provider. This is
-not native Ollama provider support, and local runs report no cost.
 
 ```bash
 ollama pull qwen3.5:4b
 ollama pull qwen3.5:9b
-# set `mode: live`, `budgets.max_tokens` and the `live` block in experiment.yaml, then:
 akit experiment validate experiment.yaml
 akit experiment run experiment.yaml \
   --approve --approved-by "$USER" --reason "Local open-weight comparison"
 akit experiment report artemis-output/experiments/local-qwen-comparison/<timestamp>/result.json
 ```
+
+Local runs report no cost. Record the server settings that shape results (context length,
+parallel slots, model defaults for `top_k` and `min_p`) alongside the experiment file.
 
 ## report
 
@@ -178,16 +375,35 @@ akit experiment report artemis-output/experiments/local-qwen-comparison/<timesta
 akit experiment report artemis-output/experiments/local-qwen-comparison/<timestamp>/result.json
 ```
 
-Reports are generated offline from the saved V1 result. No task, provider, credential or network
-is loaded.
+Reports are generated offline from the saved V1 result and its evidence. No task, provider,
+credential or network is loaded.
 
 | Option | Description | Default |
 |--------|-------------|---------|
 | `--view <view>` | `technical`, `executive` or `comprehensive`; repeatable | All three |
 | `--format <format>` | `html` or `markdown`; repeatable | Both |
 | `--output-dir <dir>` | New or empty report directory | `reports/` beside the result |
+| `--evidence-dir <dir>` | Saved per-attempt evidence for the case-level summary | `evidence/` beside the result |
 
-Files are named `<view>.html` and `<view>.md`.
+Files are named `<view>.html` and `<view>.md`. `report` prints each written file, then the
+case-level summary. Reports show each target's publisher, weights, deployment, generation
+settings and seeds, the concurrency level, any live approval, and the reproducibility caveat.
+
+### Case-level summary
+
+Reports carry two levels side by side:
+
+- **Coordinate level:** one outcome per task × target × repetition.
+- **Case level:** individual scenario cases (planned, recorded, valid, passed, failed, invalid and
+  unmeasured), overall and per target. Technical and comprehensive views add per-task, language
+  and policy tables.
+
+The case level is computed from each coordinate's terminal attempt evidence. Every evidence file
+must hash to the SHA-256 recorded in the result, parse as a run manifest and agree with the saved
+coordinate status. If any file is missing, altered or inconsistent, the whole case level is
+withheld with its reason instead of showing partial counts. Agent-workflow coordinates have no
+scenario cases and are counted separately. A result without an evidence directory still reports,
+with the case level marked unavailable.
 
 ## Output layout
 
@@ -195,16 +411,17 @@ Files are named `<view>.html` and `<view>.md`.
 artemis-output/experiments/<experiment-id>/<timestamp>/
 ├── result.json               # V1 ExperimentRunResult (manifest, authorization, results, summaries)
 ├── evidence/
-│   └── <sha256>.json         # canonical run manifest per executed attempt
+│   └── <sha256>.json         # scenario run manifest or workflow record, one per executed attempt
 └── reports/                  # created by `akit experiment report`
     ├── technical.html
     ├── technical.md
     └── ...
 ```
 
-Each evidence file is named by the SHA-256 of its bytes, which equals the attempt's recorded
-`evidence.artifact.digest` in `result.json`. Files are written once with owner-only permissions
-(`0600`) because they contain prompts and responses. `artemis-output/` is ignored by git.
+Each evidence file is canonical JSON named by the SHA-256 of its bytes, which equals the
+attempt's recorded `evidence.artifact.digest` in `result.json`. Files are written once with
+owner-only permissions (`0600`) because scenario run manifests contain prompts and responses.
+`artemis-output/` is ignored by git.
 
 ## Exit codes
 
@@ -212,16 +429,19 @@ Each evidence file is named by the SHA-256 of its bytes, which equals the attemp
 |------|------------|-------|----------|
 | `0` | Valid | Completed with a valid passed or failed measurement for every coordinate | Reports written |
 | `1` | File unreadable | I/O failure, such as an unusable output directory | Result unreadable or output unwritable |
-| `2` | Invalid | Validation failed (including an unreadable experiment file), or invalid options or `--config`; nothing executed | Invalid or unsupported saved result, or invalid option |
-| `3` | — | Live experiment without valid approval; nothing executed | — |
+| `2` | Invalid | Validation failed (including an unreadable experiment file), or invalid `--timeout` or `--config`; nothing executed | Invalid or unsupported saved result, or invalid option |
+| `3` | — | Live experiment without valid approval, or declared concurrency above the approved level; nothing executed | — |
 | `4` | — | Execution stopped early (budget or usage stop condition) | — |
 | `5` | — | Finished, but some coordinates are invalid, unsupported, excluded, errored or incomplete | — |
 
-Task failures are valid measurements: a run where every coordinate produced a passed or failed
-outcome exits `0`. "Finished" never means "passed"; read the summary or report for outcomes.
+Task and policy failures are valid measurements: a run where every coordinate produced a passed or
+failed outcome exits `0`. A truncated response makes its coordinate invalid, so the run exits `5` unless it also stopped
+early.
+"Finished" never means "passed"; read the summary or report for outcomes. `report` exits `0`
+whatever the measured outcomes.
 
 ## See also
 
-- [SDK experiments](/sdk/experiments/)
-- [OpenAI-compatible providers](/cli/providers/openai-compatible/)
-- [Scenario format](/cli/scenarios/format/)
+- [SDK experiments](/docs/sdk/experiments/)
+- [OpenAI-compatible providers](/docs/cli/providers/openai-compatible/)
+- [Scenario format](/docs/cli/scenarios/format/)
