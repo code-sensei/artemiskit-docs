@@ -4,11 +4,11 @@ description: "Independent outcome verification \u2014 source-backed ArtemisKit g
 editUrl: "https://github.com/code-sensei/artemiskit/blob/main/docs/workflow-outcomes.md"
 ---
 
-> Source: [core repository guide](https://github.com/code-sensei/artemiskit/blob/e58778bef40bf77b4294805e47f2d16c89cece0a/docs/workflow-outcomes.md), snapshot `e58778bef40b`. Synced 2026-10-24. Package versions are independent of milestone labels.
+> Source: [core repository guide](https://github.com/code-sensei/artemiskit/blob/0696ef0550cfd051b07ae684d6701794e819c56e/docs/workflow-outcomes.md), snapshot `0696ef0550cf`. Synced 2026-12-11. Package versions are independent of milestone labels.
 
 
 Status: outcome verification shipped in 0.6.2, and its offline assessment reports shipped in 0.6.4;
-both are published and verified on npm and GitHub. The [release plan](https://github.com/code-sensei/artemiskit/blob/e58778bef40bf77b4294805e47f2d16c89cece0a/docs/releases/0.6.x-release-plan.md)
+both are published and verified on npm and GitHub. The [release plan](https://github.com/code-sensei/artemiskit/blob/0696ef0550cfd051b07ae684d6701794e819c56e/docs/releases/0.6.x-release-plan.md)
 records the sequential publication status and exact package maps.
 
 ## Execution and task success

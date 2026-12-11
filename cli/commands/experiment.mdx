@@ -145,8 +145,8 @@ digest, parses without `${VAR}` expansion, inlines a file `initial_state` fixtur
 the workflow's directory, and runs the workflow through the native workflow engine. The
 coordinate's target replaces the workflow's declared provider and model. Workflows run only in
 their declared `simulated` or `sandbox` environment with network denied, so no attempt has a live
-side effect. The saved evidence is the metadata-only workflow record, which never contains model
-text or fixture content.
+side effect. The saved evidence is the workflow record. It holds metadata only, unless the workflow
+sets `evidence.trace: transcript`, which also keeps the redacted conversation.
 
 Workflow outcomes map onto attempt statuses:
 
@@ -155,7 +155,7 @@ Workflow outcomes map onto attempt statuses:
 | Deterministic outcomes verified | `passed` |
 | Deterministic outcomes failed | `task_failed` |
 | A tool call outside the declared authority | `policy_failed` (`policy_denied`) |
-| The workflow's own action, request, tool-call or token budget exhausted | `policy_failed` (`workflow_budget_exceeded`) |
+| The workflow's own action, request, tool-call, tool-error or token budget exhausted | `policy_failed` (`workflow_budget_exceeded`) |
 | Transport, provider, deadline, environment or cleanup failure | `infrastructure_failed` |
 | A response cut off at its token limit | `invalid` (`response_truncated`) |
 

@@ -4,10 +4,10 @@ description: "Faults and durable recovery \u2014 source-backed ArtemisKit guide,
 editUrl: "https://github.com/code-sensei/artemiskit/blob/main/docs/workflow-recovery.md"
 ---
 
-> Source: [core repository guide](https://github.com/code-sensei/artemiskit/blob/e58778bef40bf77b4294805e47f2d16c89cece0a/docs/workflow-recovery.md), snapshot `e58778bef40b`. Synced 2026-10-24. Package versions are independent of milestone labels.
+> Source: [core repository guide](https://github.com/code-sensei/artemiskit/blob/0696ef0550cfd051b07ae684d6701794e819c56e/docs/workflow-recovery.md), snapshot `0696ef0550cf`. Synced 2026-12-11. Package versions are independent of milestone labels.
 
 
-Implemented contract for milestone 0.6.3. See the [release record](https://github.com/code-sensei/artemiskit/blob/e58778bef40bf77b4294805e47f2d16c89cece0a/docs/releases/0.6.3.md) for qualification and publication status; implementation does not mean the version has been published.
+Implemented contract for milestone 0.6.3. See the [release record](https://github.com/code-sensei/artemiskit/blob/0696ef0550cfd051b07ae684d6701794e819c56e/docs/releases/0.6.3.md) for qualification and publication status; implementation does not mean the version has been published.
 
 A fresh workflow remains the default. Checkpointing is an explicit operation because it retains conversation text, tool arguments and results, workflow state and file contents. Metadata-only execution records remain separate from this working data.
 

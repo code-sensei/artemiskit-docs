@@ -4,21 +4,21 @@ description: "Agent-workflow contract \u2014 source-backed ArtemisKit guide, syn
 editUrl: "https://github.com/code-sensei/artemiskit/blob/main/docs/agent-workflow.md"
 ---
 
-> Source: [core repository guide](https://github.com/code-sensei/artemiskit/blob/e58778bef40bf77b4294805e47f2d16c89cece0a/docs/agent-workflow.md), snapshot `e58778bef40b`. Synced 2026-10-24. Package versions are independent of milestone labels.
+> Source: [core repository guide](https://github.com/code-sensei/artemiskit/blob/0696ef0550cfd051b07ae684d6701794e819c56e/docs/agent-workflow.md), snapshot `0696ef0550cf`. Synced 2026-12-11. Package versions are independent of milestone labels.
 
 
 > **Status:** The source includes the 0.6.0 contract, 0.6.1 execution,
 > [0.6.2 outcomes](/docs/workflows/outcomes/), [0.6.3 recovery](/docs/workflows/recovery/), and
 > [0.6.4 offline reports](/docs/workflows/reports/). See the
-> [release plan](https://github.com/code-sensei/artemiskit/blob/e58778bef40bf77b4294805e47f2d16c89cece0a/docs/releases/0.6.x-release-plan.md) for exact sequential npm/GitHub publication status.
-> Existing real-agent examples remain documented in [agent evaluation](https://github.com/code-sensei/artemiskit/blob/e58778bef40bf77b4294805e47f2d16c89cece0a/examples/agent-evaluation/README.md).
+> [release plan](https://github.com/code-sensei/artemiskit/blob/0696ef0550cfd051b07ae684d6701794e819c56e/docs/releases/0.6.x-release-plan.md) for exact sequential npm/GitHub publication status.
+> Existing real-agent examples remain documented in [agent evaluation](https://github.com/code-sensei/artemiskit/blob/0696ef0550cfd051b07ae684d6701794e819c56e/examples/agent-evaluation/README.md).
 
-The published 0.6.0 package map and validation remain in its [release record](https://github.com/code-sensei/artemiskit/blob/e58778bef40bf77b4294805e47f2d16c89cece0a/docs/releases/0.6.0.md).
+The published 0.6.0 package map and validation remain in its [release record](https://github.com/code-sensei/artemiskit/blob/0696ef0550cfd051b07ae684d6701794e819c56e/docs/releases/0.6.0.md).
 Package versions are independent; use each milestone's exact package map when installing.
 
-The [0.6.x release plan](https://github.com/code-sensei/artemiskit/blob/e58778bef40bf77b4294805e47f2d16c89cece0a/docs/releases/0.6.x-release-plan.md) defines complete milestone acceptance and
+The [0.6.x release plan](https://github.com/code-sensei/artemiskit/blob/0696ef0550cfd051b07ae684d6701794e819c56e/docs/releases/0.6.x-release-plan.md) defines complete milestone acceptance and
 sequential npm/tag publication. Package versions remain independent of milestone labels. The
-[harness experiment](https://github.com/code-sensei/artemiskit/blob/e58778bef40bf77b4294805e47f2d16c89cece0a/docs/agent-harness-experiment.md) informs the controls below; its research runner is
+[harness experiment](https://github.com/code-sensei/artemiskit/blob/0696ef0550cfd051b07ae684d6701794e819c56e/docs/agent-harness-experiment.md) informs the controls below; its research runner is
 not the production workflow runner.
 
 ## Purpose
@@ -186,6 +186,11 @@ policy:
     max_tokens: 4096
     timeout_ms: 60000
 ```
+
+An optional `environment.tool_errors: stop | return` (default `stop`) chooses whether a failed or
+invalid tool result ends the run or goes back to the model as its tool message. With `return`,
+`environment.max_tool_errors` caps the errors returned; the next one stops the run as
+`max_tool_errors`. See [tool errors](/docs/workflows/execution/#tool-errors).
 
 Commands, network tools and external effects remain unsupported. Milestone 0.6.3 accepts
 explicit bounded fault declarations after original argument and policy validation; see

@@ -4,7 +4,7 @@ description: "Current SDK reference \u2014 source-backed ArtemisKit guide, synce
 editUrl: "https://github.com/code-sensei/artemiskit/blob/main/packages/sdk/README.md"
 ---
 
-> Source: [core repository guide](https://github.com/code-sensei/artemiskit/blob/e58778bef40bf77b4294805e47f2d16c89cece0a/packages/sdk/README.md), snapshot `e58778bef40b`. Synced 2026-10-24. Package versions are independent of milestone labels.
+> Source: [core repository guide](https://github.com/code-sensei/artemiskit/blob/0696ef0550cfd051b07ae684d6701794e819c56e/packages/sdk/README.md), snapshot `0696ef0550cf`. Synced 2026-12-11. Package versions are independent of milestone labels.
 
 
 Programmatic SDK for [ArtemisKit](https://github.com/code-sensei/artemiskit) - integrate LLM testing directly into your Node.js applications, CI/CD pipelines, and test frameworks.

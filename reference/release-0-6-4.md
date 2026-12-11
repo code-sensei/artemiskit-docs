@@ -4,12 +4,12 @@ description: "Milestone 0.6.4 release \u2014 source-backed ArtemisKit guide, syn
 editUrl: "https://github.com/code-sensei/artemiskit/blob/main/docs/releases/0.6.4.md"
 ---
 
-> Source: [core repository guide](https://github.com/code-sensei/artemiskit/blob/e58778bef40bf77b4294805e47f2d16c89cece0a/docs/releases/0.6.4.md), snapshot `e58778bef40b`. Synced 2026-10-24. Package versions are independent of milestone labels.
+> Source: [core repository guide](https://github.com/code-sensei/artemiskit/blob/0696ef0550cfd051b07ae684d6701794e819c56e/docs/releases/0.6.4.md), snapshot `0696ef0550cf`. Synced 2026-12-11. Package versions are independent of milestone labels.
 
 
 Status on 29 September 2026: **published and verified on npm and GitHub**.
-The [manifest](https://github.com/code-sensei/artemiskit/blob/e58778bef40bf77b4294805e47f2d16c89cece0a/docs/releases/0.6.4.json) records this milestone's independent package versions, and the
-[publication record](https://github.com/code-sensei/artemiskit/blob/e58778bef40bf77b4294805e47f2d16c89cece0a/docs/releases/0.6.4-publication.json) retains registry integrity, remote-tag and consumer
+The [manifest](https://github.com/code-sensei/artemiskit/blob/0696ef0550cfd051b07ae684d6701794e819c56e/docs/releases/0.6.4.json) records this milestone's independent package versions, and the
+[publication record](https://github.com/code-sensei/artemiskit/blob/0696ef0550cfd051b07ae684d6701794e819c56e/docs/releases/0.6.4-publication.json) retains registry integrity, remote-tag and consumer
 evidence.
 
 ## Delivered behavior
@@ -62,7 +62,7 @@ That timing sensitivity remains a recorded test limitation.
 All 3 HTML views were inspected at 1440 and 375px widths with no document overflow or external
 requests. Keyboard skip/evidence navigation, every local link, Markdown parsed anchors and print
 exports passed. This is bounded browser qualification, not a comprehensive assistive-technology audit.
-The [validation record](https://github.com/code-sensei/artemiskit/blob/e58778bef40bf77b4294805e47f2d16c89cece0a/docs/releases/0.6.4-validation.json) retains the final versioned consumer results, package
+The [validation record](https://github.com/code-sensei/artemiskit/blob/0696ef0550cfd051b07ae684d6701794e819c56e/docs/releases/0.6.4-validation.json) retains the final versioned consumer results, package
 SHA512 hashes, exact checks and browser evidence. All 13 committed-source repacks match those
 qualified archives. The final versioned full suite/typecheck/lint passed; an initial formatting-only
 error in the new validation JSON was corrected with the established formatter.

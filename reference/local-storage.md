@@ -4,7 +4,7 @@ description: "Local storage reference \u2014 source-backed ArtemisKit guide, syn
 editUrl: "https://github.com/code-sensei/artemiskit/blob/main/docs/storage/local.md"
 ---
 
-> Source: [core repository guide](https://github.com/code-sensei/artemiskit/blob/e58778bef40bf77b4294805e47f2d16c89cece0a/docs/storage/local.md), snapshot `e58778bef40b`. Synced 2026-10-24. Package versions are independent of milestone labels.
+> Source: [core repository guide](https://github.com/code-sensei/artemiskit/blob/0696ef0550cfd051b07ae684d6701794e819c56e/docs/storage/local.md), snapshot `0696ef0550cf`. Synced 2026-12-11. Package versions are independent of milestone labels.
 
 
 The local storage backend saves run manifests to the filesystem. This is the default storage backend and requires no configuration.

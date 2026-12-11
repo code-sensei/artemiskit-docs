@@ -40,7 +40,9 @@ cases:
 | `maxTokens` | number | No | Maximum tokens in response |
 | `tags` | array | No | Tags for filtering |
 | `variables` | object | No | Key-value pairs for variable substitution |
-| `setup` | object | No | Setup configuration (system prompt, functions) |
+| `setup` | object | No | Setup configuration (system prompt, functions, tools, [tool loop](#tool-loops)) |
+| `errorCauses` | boolean | No | Record [why each failed request failed](#failure-evidence) |
+| `recordResponseModel` | boolean | No | Record [which model answered](#failure-evidence) |
 | `cases` | array | Yes | List of test cases |
 | `teardown` | object | No | Teardown configuration |
 | `redaction` | object | No | PII/sensitive data redaction configuration |
@@ -205,6 +207,82 @@ setup:
   systemPrompt: "You are a helpful assistant."
   functions: []  # Optional: function definitions for function calling
 ```
+
+## Tool Loops
+
+Test a model's tool use with canned results. Declare the tools, list a result or error for each
+call you expect, and turn the loop on:
+
+```yaml
+name: invoice-lookup
+provider: openai
+model: gpt-5
+
+setup:
+  tools:
+    - type: function
+      function:
+        name: lookup_invoice
+        description: Look up an invoice by ID.
+        parameters:
+          type: object
+          required: [invoiceId]
+          properties: { invoiceId: { type: string } }
+  fixtures:
+    lookup_invoice:
+      - when: { invoiceId: INV-200 }
+        result: { invoiceId: INV-200, status: paid }
+      - when: { invoiceId: INV-404 }
+        error: NOT_FOUND
+  toolLoop:
+    enabled: true
+    maxSteps: 4
+    toolErrors: return
+    maxToolErrors: 3
+
+cases:
+  - id: paid-invoice
+    prompt: "Is invoice INV-200 paid? Use lookup_invoice."
+    expected:
+      type: tool_trace
+      requiredTools: [lookup_invoice]
+      maxCalls: 2
+```
+
+| Field | Default | Description |
+|-------|---------|-------------|
+| `enabled` | `false` | Turns the loop on |
+| `maxSteps` | `5` | Most rounds of tool calls, 1–10 |
+| `timeoutMs` | `60000` | Time limit for the whole loop, up to `3600000` (one hour). Raise it for reasoning models |
+| `maxToolResultBytes` | `32768` | Largest tool result sent to the model |
+| `rejectDuplicateCalls` | `true` | Ends the case when the model repeats a call |
+| `toolErrors` | `stop` | `return` sends tool errors back so the model can correct itself |
+| `maxToolErrors` | None | Most errors to return, 0–100. The next one ends the case as `TOOL_LOOP_MAX_TOOL_ERRORS` |
+| `errorCauses` | `false` | Records [why a request failed](#failure-evidence), for the tool loop only |
+
+`toolErrors: return` covers unknown tools, invalid arguments, calls with no matching fixture and
+oversized results. Grading stays the same, and the saved run counts the errors in
+`toolLoop.toolErrorsReturned`. Letting the model recover makes a test easier, so compare runs that
+use the same setting.
+
+## Failure Evidence
+
+Two settings record more about each request. Both are off by default.
+
+```yaml
+name: with-evidence
+provider: openai
+model: gpt-5
+
+errorCauses: true
+recordResponseModel: true
+```
+
+- **`errorCauses`** saves why each failed request failed: the error class and code, HTTP status, a
+  redacted message, whether a response arrived, and how long it took. Use it to tell a timeout from
+  a rate limit.
+- **`recordResponseModel`** saves the model name and response ID the provider returned. Use it to
+  spot a provider answering with a different model than you asked for.
 
 ## Variables
 

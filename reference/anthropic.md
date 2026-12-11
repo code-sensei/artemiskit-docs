@@ -4,7 +4,7 @@ description: "Anthropic provider reference \u2014 source-backed ArtemisKit guide
 editUrl: "https://github.com/code-sensei/artemiskit/blob/main/docs/providers/anthropic.md"
 ---
 
-> Source: [core repository guide](https://github.com/code-sensei/artemiskit/blob/e58778bef40bf77b4294805e47f2d16c89cece0a/docs/providers/anthropic.md), snapshot `e58778bef40b`. Synced 2026-10-24. Package versions are independent of milestone labels.
+> Source: [core repository guide](https://github.com/code-sensei/artemiskit/blob/0696ef0550cfd051b07ae684d6701794e819c56e/docs/providers/anthropic.md), snapshot `0696ef0550cf`. Synced 2026-12-11. Package versions are independent of milestone labels.
 
 
 The Anthropic provider connects ArtemisKit directly to Anthropic's Claude API for running evaluations.

@@ -4,7 +4,7 @@ description: "TrueForge agent evaluation \u2014 source-backed ArtemisKit guide, 
 editUrl: "https://github.com/code-sensei/artemiskit/blob/main/docs/agent-evaluation/trueforge.md"
 ---
 
-> Source: [core repository guide](https://github.com/code-sensei/artemiskit/blob/e58778bef40bf77b4294805e47f2d16c89cece0a/docs/agent-evaluation/trueforge.md), snapshot `e58778bef40b`. Synced 2026-10-24. Package versions are independent of milestone labels.
+> Source: [core repository guide](https://github.com/code-sensei/artemiskit/blob/0696ef0550cfd051b07ae684d6701794e819c56e/docs/agent-evaluation/trueforge.md), snapshot `0696ef0550cf`. Synced 2026-12-11. Package versions are independent of milestone labels.
 
 
 ArtemisKit can run a real tool-using Ling agent through TrueForge, place it in a disposable Docker
@@ -69,7 +69,8 @@ LING_REAL_AGENT_MODEL=Ling-3.0-tiny \
 bun run eval:agent:trueforge
 ```
 
-The runner accepts only those two documented model IDs. Without both `LING_REAL_AGENT_TESTS=1`
+The runner and suite accept `Ling-3.0-flash`, `Ling-3.0-tiny`, `Ling-3.1-flash` and
+`Ling-3.2-flash`, and reject any other model ID. Without both `LING_REAL_AGENT_TESTS=1`
 and `LING_API_KEY`, it exits successfully without contacting Ling or TrueForge.
 
 ## Run the benchmark suite
@@ -156,7 +157,7 @@ task you supplied.
 
 ## Compatibility snapshot
 
-On 2026-08-22, commit `b76117ac70ecd56e75da28cb07a763542a0bb087` was exercised three
+On 2026-08-22, commit `5802e85e8a8b9675ecfe85fba10f112c57033d2e` was exercised three
 times per model against the same scenario-repair task with temperature 0, a ten-iteration limit,
 TrueForge 0.1.4, and the Ling Studio endpoint.
 

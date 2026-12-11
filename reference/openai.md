@@ -4,7 +4,7 @@ description: "OpenAI reference \u2014 source-backed ArtemisKit guide, synced fro
 editUrl: "https://github.com/code-sensei/artemiskit/blob/main/docs/providers/openai.md"
 ---
 
-> Source: [core repository guide](https://github.com/code-sensei/artemiskit/blob/e58778bef40bf77b4294805e47f2d16c89cece0a/docs/providers/openai.md), snapshot `e58778bef40b`. Synced 2026-10-24. Package versions are independent of milestone labels.
+> Source: [core repository guide](https://github.com/code-sensei/artemiskit/blob/0696ef0550cfd051b07ae684d6701794e819c56e/docs/providers/openai.md), snapshot `0696ef0550cf`. Synced 2026-12-11. Package versions are independent of milestone labels.
 
 
 The OpenAI provider connects ArtemisKit to OpenAI's API for running evaluations.
@@ -54,6 +54,28 @@ providers:
     timeout: 60000        # Request timeout in milliseconds
     maxRetries: 2         # Number of retries on failure
 ```
+
+### Gemini through the OpenAI-compatible endpoint
+
+Two behaviours matter for Gemini's thinking models:
+
+- **Tool calls:** Gemini attaches a thought signature to its tool calls and rejects the next
+  request if it's missing. ArtemisKit sends it back unchanged; no setting is needed.
+- **Token usage:** Gemini's `total_tokens` can include thinking tokens that `completion_tokens`
+  leaves out. ArtemisKit treats totals that don't add up as unavailable, which ends an agent
+  workflow turn as `invalid_response`. Set `totalIncludesHiddenReasoning` to count the difference
+  as output:
+
+```yaml
+providers:
+  openai:
+    apiKey: ${GEMINI_API_KEY}
+    baseUrl: https://generativelanguage.googleapis.com/v1beta/openai/
+    totalIncludesHiddenReasoning: true
+```
+
+The setting is also accepted in a scenario's `providerConfig`, works with `akit run` and
+`akit workflow run`, and is recorded in the run manifest. Totals below the sum stay unavailable.
 
 ## Example
 

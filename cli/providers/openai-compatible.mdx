@@ -25,6 +25,7 @@ providers:
 | [Groq](#groq) | `https://api.groq.com/openai/v1` | Ultra-fast LPU inference |
 | [Together AI](#together-ai) | `https://api.together.xyz/v1` | 200+ open-source models |
 | [Fireworks AI](#fireworks-ai) | `https://api.fireworks.ai/inference/v1` | Function calling, MoE models |
+| [Gemini](#gemini) | `https://generativelanguage.googleapis.com/v1beta/openai/` | Google's Gemini models |
 | [OpenRouter](#openrouter) | `https://openrouter.ai/api/v1` | 400+ models, unified API |
 | [Ollama](#ollama) | `http://localhost:11434/v1` | Local inference |
 | [LM Studio](#lm-studio) | `http://localhost:1234/v1` | Local GUI + API |
@@ -164,6 +165,44 @@ cases:
 | `accounts/fireworks/models/deepseek-r1-0528` | 128K | Advanced reasoning |
 | `accounts/fireworks/models/glm-4p7-flash` | 202K | 30B MoE, fast and efficient |
 | `accounts/fireworks/models/llama-v3p3-70b-instruct` | 128K | Reliable general-purpose |
+
+---
+
+## Gemini
+
+Google's Gemini models, through Google's OpenAI-compatible endpoint.
+
+### Setup
+
+1. Get your API key from [Google AI Studio](https://aistudio.google.com/apikey)
+
+2. Set environment variable:
+```bash
+export GEMINI_API_KEY="..."
+```
+
+3. Configure ArtemisKit in `artemis.config.yaml`:
+```yaml
+provider: openai
+model: your-gemini-model
+
+providers:
+  openai:
+    apiKey: ${GEMINI_API_KEY}
+    baseUrl: https://generativelanguage.googleapis.com/v1beta/openai/
+    totalIncludesHiddenReasoning: true
+```
+
+`totalIncludesHiddenReasoning` counts Gemini's thinking tokens as output. Gemini includes them in
+its total but leaves them out of its completion count, and an agent workflow turn ends as
+`invalid_response` when those numbers don't add up. You can also set it in a scenario's
+`providerConfig`.
+
+Multi-step tool calls need no setup. Gemini 3 and later attach a signature to each tool call and
+expect it back, and ArtemisKit sends it. Both features need `@artemiskit/cli` 0.7.2 or later.
+
+Google recommends its default temperature for Gemini 3. In an agent workflow, set
+`target.generation.temperature: provider_default` to send none.
 
 ---
 

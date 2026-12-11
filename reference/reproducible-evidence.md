@@ -4,7 +4,7 @@ description: "Reproducible evidence \u2014 source-backed ArtemisKit guide, synce
 editUrl: "https://github.com/code-sensei/artemiskit/blob/main/docs/reproducible-evidence.md"
 ---
 
-> Source: [core repository guide](https://github.com/code-sensei/artemiskit/blob/e58778bef40bf77b4294805e47f2d16c89cece0a/docs/reproducible-evidence.md), snapshot `e58778bef40b`. Synced 2026-10-24. Package versions are independent of milestone labels.
+> Source: [core repository guide](https://github.com/code-sensei/artemiskit/blob/0696ef0550cfd051b07ae684d6701794e819c56e/docs/reproducible-evidence.md), snapshot `0696ef0550cf`. Synced 2026-12-11. Package versions are independent of milestone labels.
 
 
 ArtemisKit 0.5 introduces versioned workload identity so an assessment artifact can state which
@@ -81,6 +81,34 @@ Normal CLI runs currently produce `unavailable` because adapters expose usage to
 records. This deliberately includes OpenAI-compatible local endpoints such as Ollama: any generic
 estimate is not local spend evidence. A CLI `--budget` now fails closed when compatible, attested
 USD cost evidence is unavailable.
+
+## Opt-in failure evidence for `akit run` (0.7.2)
+
+These scenario settings are off by default. Without them, requests and manifests are unchanged:
+
+```yaml
+errorCauses: true           # why each failed target request failed
+recordResponseModel: true   # which model the provider says answered
+setup:
+  toolLoop:
+    enabled: true
+    toolErrors: return      # default: stop
+    maxToolErrors: 5        # 0-100; only with toolErrors: return
+    timeoutMs: 600000       # up to 3600000 (one hour); default 60000
+```
+
+- **`errorCauses`** records a sanitised `errorCause` for every failed target request: class, code,
+  HTTP status, message, whether a response arrived and elapsed time. Failed retries carry it as
+  `attempt_evidence[].error_cause`. `setup.toolLoop.errorCauses` limits it to tool-loop failures.
+- **`recordResponseModel`** adds `providerResponses`: the model and response ID returned for each
+  target request. Compare it with the requested model.
+- **`toolErrors: return`** sends a tool error back to the model and continues, instead of ending
+  the case. It covers unknown tools, invalid arguments, unmatched fixtures and oversized results.
+  Grading doesn't change. `toolLoop.toolErrorsReturned` counts the errors. Passing `maxToolErrors`
+  ends the case as `TOOL_LOOP_MAX_TOOL_ERRORS`.
+
+A run that lets the model recover from tool errors is easier than one that doesn't. Don't compare
+the two.
 
 ## Canonicalization and redaction
 

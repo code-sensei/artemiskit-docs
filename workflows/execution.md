@@ -4,11 +4,11 @@ description: "Controlled execution \u2014 source-backed ArtemisKit guide, synced
 editUrl: "https://github.com/code-sensei/artemiskit/blob/main/docs/workflow-execution.md"
 ---
 
-> Source: [core repository guide](https://github.com/code-sensei/artemiskit/blob/e58778bef40bf77b4294805e47f2d16c89cece0a/docs/workflow-execution.md), snapshot `e58778bef40b`. Synced 2026-10-24. Package versions are independent of milestone labels.
+> Source: [core repository guide](https://github.com/code-sensei/artemiskit/blob/0696ef0550cfd051b07ae684d6701794e819c56e/docs/workflow-execution.md), snapshot `0696ef0550cf`. Synced 2026-12-11. Package versions are independent of milestone labels.
 
 
 This guide covers controlled execution introduced in 0.6.1, task-aware exits in 0.6.2 and explicit checkpoint pause/resume in 0.6.3. Publication status and exact package versions
-are recorded in [the release plan](https://github.com/code-sensei/artemiskit/blob/e58778bef40bf77b4294805e47f2d16c89cece0a/docs/releases/0.6.x-release-plan.md). The
+are recorded in [the release plan](https://github.com/code-sensei/artemiskit/blob/0696ef0550cfd051b07ae684d6701794e819c56e/docs/releases/0.6.x-release-plan.md). The
 [workflow design guide](/docs/workflows/contract/) explains the YAML contract and longer-term roadmap.
 
 ## What an execution result means
@@ -66,6 +66,143 @@ host code and can hide its own retries or subprocesses; its internal transport a
 inferred from a single callback. The controlled OpenAI and Ling workflow paths disable automatic
 transport retries. Arbitrary custom targets must meet the same accounting and cancellation contract
 before claiming equivalent guarantees.
+
+## Tool errors
+
+By default a tool that returns `failed` or `invalid` (for example `not_found` when the model asks
+for a document ID that doesn't exist) ends the run as `tool_failed`. The model never sees the
+error. That's the strict mode, and it stays the default.
+
+Set `environment.tool_errors: return` to let the model recover:
+
+```yaml
+environment:
+  type: simulated
+  tool_errors: return   # default: stop
+  policy:
+    # ...
+```
+
+With `return`, a `failed` or `invalid` result with a known failure code goes back to the model as
+the tool message, for example `{"status":"failed","code":"not_found"}`, and the loop continues so
+the model can retry with corrected arguments. The rest is unchanged:
+
+- Policy denials (`denied`, undeclared tools, disallowed paths) still stop as `policy_denied`.
+- Every budget (`max_actions`, `max_model_requests`, `max_tool_calls`, `max_tokens`,
+  `timeout_ms`) still applies, and each returned error counts as a tool call.
+- Injected faults and retries behave as before. A retry that runs out of attempts still stops as
+  `tool_failed`, and so does an error that follows a fault retry.
+- Malformed model tool calls (arguments that fail the tool's schema) are still rejected as
+  `invalid_response`. Only results from the environment are returned.
+
+`tool_errors` is part of the workflow, so it changes the configuration hash, and checkpoints
+record it. A run in `return` mode records `configuration.toolErrors: "return"`. Strict records
+don't carry the key, and a completed record that contains returned errors but no marker fails
+validation. Strict and recoverable runs can't be mistaken for each other.
+
+### Capping returned tool errors
+
+In `return` mode, only the run's other budgets bound how many errors go back to the model. Set
+`environment.max_tool_errors` (0–1000, valid only with `tool_errors: return`) to cap them, in the
+style of τ²-bench's error limit:
+
+```yaml
+environment:
+  type: simulated
+  tool_errors: return
+  max_tool_errors: 10
+```
+
+Up to 10 errors go back to the model. The 11th isn't returned: the run stops with
+`execution: budget_exceeded` and `reason: max_tool_errors`. A cap of 0 stops on the first error,
+with that reason rather than `tool_failed`. Capped records carry `configuration.maxToolErrors` and
+`budgets.toolErrors`: the errors returned, plus the one that stopped the run. The count survives
+checkpoint pause and resume. The experiment executor reports the stop as `policy_failed`
+(`workflow_budget_exceeded`), like the other declared budgets. Without the setting, nothing
+changes: no new keys, and the same hash and reasons as before.
+
+## Provider response metadata
+
+Set `evidence.response_metadata: true` to keep provider metadata for every target model request:
+
+```yaml
+evidence:
+  trace: summary
+  artifacts: checksums
+  redact: true
+  response_metadata: true
+```
+
+Each request gets an entry in `record.responseMetadata.requests`, in order (`model-1`,
+`model-2`, …). An entry has:
+
+- `outcome`: `completed` or `failed`.
+- `reported`: whether the target reported provider metadata. It's `false` when the target can't
+  read metadata, or when no response arrived (a connection timeout, for example).
+- `model`: the provider-returned model, as a SHA-256 plus a display value. The display is left
+  out when the model looks credential-shaped.
+- `id`: the response ID, when the provider sent one.
+- `headers`: allowlisted response headers only. These are request, correlation and trace IDs
+  (`x-request-id`, `request-id`, `x-goog-request-id`, `cf-ray`), `openai-processing-ms`,
+  `openai-version`, model-version headers, `x-ratelimit-*` and `anthropic-ratelimit-*` counts,
+  `retry-after` and `server-timing`.
+
+Authorization, cookie, `set-cookie`, API-key, organisation, project and session headers are never
+kept. Values, IDs and models are credential-redacted and capped at 128 characters. Entries stop at
+128 KiB, and later requests are counted in `omittedRequests`. `record.responseModels` lists every
+distinct returned model, in first-seen order, omitted entries included. Compare it with
+`configuration.model` to spot a provider serving a different model than the one requested.
+
+A failed request can still carry headers: for a 429, the OpenAI-compatible adapter records the
+error response's request ID and rate-limit headers. Through `createModelClientTarget`, an adapter
+supplies metadata when `GenerateOptions.responseMetadata` is set, by returning
+`GenerateResult.responseMetadata`; the OpenAI-compatible adapter does this. The setting is part
+of the configuration hash only when present. Opted-in records carry
+`configuration.evidence.responseMetadata: true`, and `readWorkflowRecord` checks that the entries
+cover every model request. Without it, requests and records are unchanged.
+
+## Sampling temperature
+
+A workflow that sets no temperature sends `0` with every target request. To send a fixed value, or
+none at all, set `target.generation.temperature`:
+
+```yaml
+target:
+  provider: openai
+  model: configured-by-runner
+  generation:
+    temperature: provider_default
+```
+
+With `provider_default`, requests carry no temperature, so the provider's own default applies. Use
+it when the provider advises against low values, as Google does for Gemini 3. The record shows
+`configuration.generation.temperature: null`, and reports say "temperature not sent (provider
+default)". An explicit `null` or empty value is rejected. In experiments, a target's own
+`temperature` setting replaces the workflow's value.
+
+## Opt-in diagnostic evidence
+
+Two more `evidence` settings help explain a run. Both are off by default, and without them records
+are unchanged:
+
+```yaml
+evidence:
+  trace: transcript            # default: summary
+  transcript_max_bytes: 65536  # 1024-524288; only with trace: transcript
+  error_causes: true
+  artifacts: checksums
+  redact: true
+```
+
+`trace: transcript` saves the conversation as `record.transcript`: system and user messages,
+assistant text, tool calls with arguments, and tool results. Call IDs are hashed. Text beyond the
+byte cap ends with `…[truncated]`, and later messages are only counted. Text that looks like a
+credential is redacted, but everything else is kept. **A transcript can contain prompts and
+fixture data, so treat the record as sensitive.**
+
+`error_causes: true` adds `errorCause` to `target_error` records: error class, short code, HTTP
+status, a redacted first line of the message, whether a response arrived and the elapsed time. Use
+it to tell a timeout from a 429 or a 5xx.
 
 ## Preflight and validation
 
@@ -201,7 +338,8 @@ artifacts discarded.
 
 ## Retain evidence deliberately
 
-Persist the bounded `result.record` by default. Working state and transcripts can contain fixture
+Persist the bounded `result.record` by default. If you opted in to `evidence.trace: transcript`, that
+record also holds the conversation; store it like the working data below. Working state and transcripts can contain fixture
 content, prompts, model responses, draft recipients and file contents; they are not sanitized
 execution evidence. Event callbacks and the session event stream expose bounded metadata rather
 than tool arguments or response text.
